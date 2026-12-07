@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <title>Imprimir OPs</title>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: Arial, Helvetica, sans-serif; color:#111; background:#f3f5f9; }
+    .panel { max-width:900px; margin:16px auto; background:#fff; padding:16px; border-radius:12px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+    .panel h1 { margin:0 0 10px; font-size:20px; color:#1f3864; }
+    .fila { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; }
+    .fila > div { flex:1; min-width:180px; }
+    label { display:block; font-size:12px; color:#555; margin-bottom:4px; }
+    input, select, button { font-size:15px; padding:9px; border-radius:8px; border:1px solid #cfd5df; width:100%; }
+    button { background:#1f3864; color:#fff; border:none; font-weight:600; cursor:pointer; }
+    button.sec { background:#e6eaf2; color:#1f3864; }
+    #msg { margin-top:10px; font-weight:600; }
+    .err { color:#b3261e; } .ok { color:#1e7b34; }
+    #hojas { max-width:900px; margin:0 auto 30px; }
+
+    /* ---- Formato de la OP ---- */
+    .op { background:#fff; border:2px solid #1f3864; border-radius:6px; padding:10px 12px; margin:12px 0;
+          page-break-inside:avoid; break-inside:avoid; }
+    .op-cab { display:flex; justify-content:space-between; gap:12px; }
+    .op-cab h2 { margin:0; font-size:20px; color:#1f3864; }
+    .op-cab .emp { font-size:12px; color:#555; }
+    .qr svg { width:118px; height:118px; display:block; }
+    .qr small { display:block; text-align:center; font-size:9px; color:#555; }
+    .grid { display:grid; grid-template-columns: repeat(3, 1fr); gap:2px 14px; font-size:12px; margin-top:4px; }
+    .grid b { color:#333; }
+    table { border-collapse:collapse; width:100%; margin-top:8px; font-size:12px; }
+    th, td { border:1px solid #9aa5b8; padding:3px 4px; text-align:center; }
+    th { background:#e6eaf2; }
+    td.izq { text-align:left; }
+    .proc td { height:20px; }
+    .nota { font-size:11px; color:#8a5300; margin-top:4px; }
+
+    @media print {
+      body { background:#fff; }
+      .panel { display:none; }
+      #hojas { max-width:none; margin:0; }
+      .op { margin:0 0 8mm; }
+      .op:nth-of-type(2n) { page-break-after:always; break-after:page; }
+      @page { size:A4; margin:10mm; }
+    }
+  </style>
+  <script src="api.js"></script>
+</head>
+<body>
+  <div class="panel">
+    <h1>Imprimir órdenes de producción con QR</h1>
+    <div class="fila">
+      <div>
+        <label for="clave">Clave de administrador (hoja Config)</label>
+        <input id="clave" type="password" autocomplete="off">
+      </div>
+      <div style="flex:0 0 140px"><button class="sec" onclick="cargarPedidos()">Entrar</button></div>
+    </div>
+    <div class="fila" style="margin-top:10px">
+      <div>
+        <label for="pedido">Todas las OPs de un pedido</label>
+        <select id="pedido"><option value="">— Ninguno —</option></select>
+      </div>
+      <div>
+        <label for="ops">y/o números de OP (ej. 230001-230005, 230010)</label>
+        <input id="ops" autocomplete="off">
+      </div>
+      <div style="flex:0 0 140px"><button onclick="generar()">Generar</button></div>
+      <div style="flex:0 0 140px"><button class="sec" onclick="window.print()">🖨 Imprimir</button></div>
+    </div>
+    <div id="msg"></div>
+  </div>
+  <div id="hojas"></div>
+
+<script>
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function msg(t, cls) { $('msg').textContent = t; $('msg').className = cls || ''; }
+
+  function cargarPedidos() {
+    msg('Verificando…');
+    google.script.run.withSuccessHandler(lista => {
+      $('pedido').innerHTML = '<option value="">— Ninguno —</option>' +
+        lista.map(p => '<option value="' + esc(p.pedido) + '">' + esc(p.pedido) + ' · ' + esc(p.cliente) + '</option>').join('');
+      msg('Clave correcta. Elige un pedido o escribe OPs.', 'ok');
+    }).withFailureHandler(e => msg(e.message || e, 'err')).apiPedidos($('clave').value);
+  }
+
+  function generar() {
+    msg('Generando…');
+    google.script.run.withSuccessHandler(r => {
+      if (!r.urlApp) msg('Ojo: falta la URL de la app en Config → URL_APP. Los QR solo tendrán el número de OP.', 'err');
+      else msg(r.ops.length + ' OP(s) listas. Pulsa Imprimir (o Ctrl+P) y elige "Guardar como PDF" si quieres el archivo.', 'ok');
+      $('hojas').innerHTML = r.ops.map(op => hoja(op, r)).join('');
+    }).withFailureHandler(e => msg(e.message || e, 'err'))
+      .apiOPsParaImprimir($('clave').value, { pedido: $('pedido').value, ops: $('ops').value });
+  }
+
+  function qrSvg(texto) {
+    if (typeof qrcode === 'undefined') return '<div style="width:118px">(sin QR: no cargó la librería)</div>';
+    const qr = qrcode(0, 'M');
+    qr.addData(texto);
+    qr.make();
+    return qr.createSvgTag(4, 2);
+  }
+
+  function hoja(op, r) {
+    if (op.error) return '<div class="op"><b>OP ' + esc(op.nOp) + ':</b> ' + esc(op.error) + '</div>';
+    const contenido = r.urlApp ? r.urlApp + '?op=' + encodeURIComponent(op.nOp) : op.nOp;
+    const tallas = op.tallas.length ? op.tallas : [{ talla: '-', cant: '' }];
+    return '<div class="op">' +
+      '<div class="op-cab"><div>' +
+        '<div class="emp">' + esc(r.empresa) + '</div>' +
+        '<h2>ORDEN DE PRODUCCIÓN N° ' + esc(op.nOp) + '</h2>' +
+        '<div class="grid">' +
+          '<div><b>Pedido:</b> ' + esc(op.pedido) + ' · ítem ' + esc(op.item) + '</div>' +
+          '<div><b>Cliente:</b> ' + esc(op.cliente) + '</div>' +
+          '<div><b>Emisión:</b> ' + esc(op.fechaEmision) + '</div>' +
+          '<div><b>Modelo:</b> ' + esc(op.modelo) + '</div>' +
+          '<div><b>Horma:</b> ' + esc(op.horma) + ' (serie ' + esc(op.serie) + ')</div>' +
+          '<div><b>Entrega:</b> ' + esc(op.fechaEntrega) + '</div>' +
+          '<div><b>Material:</b> ' + esc(op.material) + '</div>' +
+          '<div><b>Color:</b> ' + esc(op.color) + '</div>' +
+          '<div><b>Suela:</b> ' + esc(op.suela) + '</div>' +
+        '</div>' +
+        (op.observaciones ? '<div style="font-size:12px;margin-top:3px"><b>Obs.:</b> ' + esc(op.observaciones) + '</div>' : '') +
+        (op.aviso ? '<div class="nota">⚠ ' + esc(op.aviso) + '</div>' : '') +
+      '</div>' +
+      '<div class="qr">' + qrSvg(contenido) + '<small>Escanea para registrar</small></div></div>' +
+      '<table><tr><th>Talla</th>' + tallas.map(t => '<th>' + esc(t.talla) + '</th>').join('') + '<th>Total</th></tr>' +
+      '<tr><td>Pares</td>' + tallas.map(t => '<td>' + esc(t.cant) + '</td>').join('') + '<td><b>' + esc(op.total) + '</b></td></tr></table>' +
+      '<table class="proc"><tr><th style="width:22%">Proceso</th><th>Operario</th><th style="width:16%">Inicio</th><th style="width:16%">Fin</th><th style="width:14%">Firma</th></tr>' +
+      op.procesos.map(p => '<tr><td class="izq">' + esc(p.proceso) + '</td><td>' + esc(p.operario) + '</td><td>' + esc(p.inicio) +
+        '</td><td>' + esc(p.fin) + '</td><td></td></tr>').join('') + '</table>' +
+    '</div>';
+  }
+
+  $('clave').addEventListener('keydown', e => { if (e.key === 'Enter') cargarPedidos(); });
+</script>
+</body>
+</html>
