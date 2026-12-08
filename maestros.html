@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <title>Lista maestra</title>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: Arial, Helvetica, sans-serif; color:#111; background:#f3f5f9; }
+    header { background:#1f3864; color:#fff; padding:14px 16px; }
+    header h1 { margin:0; font-size:19px; }
+    header small { opacity:.8; }
+    main { max-width:1000px; margin:0 auto; padding:12px; }
+    .card { background:#fff; border-radius:12px; padding:14px; margin-bottom:12px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+    .fila { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; }
+    .fila > div { flex:1; min-width:170px; }
+    label { display:block; font-size:12px; color:#555; margin:8px 0 4px; }
+    input, select, button { font-size:15px; padding:9px; border-radius:8px; border:1px solid #cfd5df; width:100%; }
+    button { background:#1f3864; color:#fff; border:none; font-weight:600; cursor:pointer; }
+    button.sec { background:#e6eaf2; color:#1f3864; }
+    button:disabled { opacity:.5; }
+    #msg { padding:10px 12px; border-radius:10px; margin-bottom:12px; font-weight:600; display:none; }
+    #msg.ok { display:block; background:#e3f4e7; color:#1e7b34; }
+    #msg.err { display:block; background:#fbe7e6; color:#b3261e; }
+    #msg.info { display:block; background:#eef1f7; color:#1f3864; }
+    .tabs { display:flex; flex-wrap:wrap; gap:6px; }
+    .tabs button { width:auto; padding:8px 12px; background:#e6eaf2; color:#1f3864; font-size:14px; }
+    .tabs button.act { background:#1f3864; color:#fff; }
+    .barra { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
+    .barra input[type=search] { flex:1; min-width:180px; width:auto; }
+    .barra label.chk { display:flex; gap:6px; align-items:center; margin:0; font-size:14px; color:#333; white-space:nowrap; }
+    .barra label.chk input { width:auto; }
+    .barra button { width:auto; padding:9px 14px; }
+    .tabla { overflow-x:auto; }
+    table { width:100%; border-collapse:collapse; font-size:14px; }
+    th, td { text-align:left; padding:8px 6px; border-bottom:1px solid #eef0f4; vertical-align:top; }
+    th { font-size:12px; color:#555; background:#f7f8fb; }
+    tbody tr { cursor:pointer; }
+    tbody tr:hover { background:#f2f5fb; }
+    tr.inactivo td { color:#999; }
+    td.cod { font-weight:700; color:#1f3864; white-space:nowrap; }
+    .etq { display:inline-block; font-size:12px; padding:2px 6px; border-radius:6px; background:#eef1f7; }
+    .etq.no { background:#fbe7e6; color:#b3261e; }
+    #form h2 { margin:0 0 4px; font-size:18px; color:#1f3864; }
+    .codigo-auto { font-size:14px; color:#555; margin:6px 0 0; }
+    .tallas { display:grid; grid-template-columns:repeat(6, minmax(0,1fr)); gap:6px; }
+    .tallas div small { display:block; font-size:11px; color:#555; text-align:center; margin-bottom:2px; }
+    .tallas input { text-align:center; padding:8px 4px; }
+    .tarifas { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px,1fr)); gap:6px 10px; }
+    .ayuda { font-size:12px; color:#666; margin-top:4px; }
+    .acciones { display:flex; gap:8px; margin-top:14px; }
+    .acciones button { width:auto; padding:10px 18px; }
+    .oculto { display:none; }
+    @media (max-width:600px) { .tallas { grid-template-columns:repeat(4, minmax(0,1fr)); } }
+  </style>
+  <script src="api.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Lista maestra</h1>
+    <small>Clientes, operarios, procesos, hormas, modelos y demás catálogos con su código</small>
+  </header>
+  <main>
+    <div id="msg"></div>
+
+    <div class="card" id="acceso">
+      <div class="fila">
+        <div>
+          <label for="clave">Clave de administrador (hoja Config)</label>
+          <input id="clave" type="password" autocomplete="off">
+        </div>
+        <div style="flex:0 0 140px"><button id="btnEntrar" onclick="entrar()">Entrar</button></div>
+      </div>
+    </div>
+
+    <div class="card oculto" id="panel">
+      <div class="tabs" id="tabs"></div>
+    </div>
+
+    <div class="card oculto" id="form"></div>
+
+    <div class="card oculto" id="lista">
+      <div class="barra">
+        <input type="search" id="buscar" placeholder="Buscar por código o nombre…" oninput="pintarLista()">
+        <label class="chk"><input type="checkbox" id="verInactivos" onchange="pintarLista()"> Ver inactivos</label>
+        <button onclick="abrirForm(null)">+ Nuevo</button>
+      </div>
+      <div class="tabla"><table id="tabla"></table></div>
+    </div>
+  </main>
+
+<script>
+  let CLAVE = '', DATOS = null, ACTUAL = null, EDITANDO = null;
+  const POSICIONES = ['T1','T2','T3','T4','T5','T6','T7','T8','T9','T10','T11','T12'];
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function mensaje(t, cls) { const m = $('msg'); m.textContent = t || ''; m.className = t ? (cls || 'info') : ''; if (t) window.scrollTo(0, 0); }
+  function tabla(id) { return DATOS.tablas.find(t => t.id === id); }
+  function activo(r) { return String(r.Activo || 'SI').toUpperCase() !== 'NO'; }
+
+  function entrar() {
+    CLAVE = $('clave').value;
+    mensaje('Verificando…');
+    $('btnEntrar').disabled = true;
+    google.script.run.withSuccessHandler(d => {
+      $('btnEntrar').disabled = false;
+      DATOS = d;
+      $('acceso').classList.add('oculto');
+      $('panel').classList.remove('oculto');
+      $('lista').classList.remove('oculto');
+      const pend = d.tablas.filter(t => !t.listo).map(t => t.titulo);
+      mensaje(pend.length ? 'Falta codificar: ' + pend.join(', ') + '. En la hoja usa Control OPs → Recodificar lista maestra.' : '', pend.length ? 'err' : '');
+      pintarTabs();
+      elegir(ACTUAL || d.tablas[0].id);
+    }).withFailureHandler(e => { $('btnEntrar').disabled = false; mensaje(e.message || e, 'err'); }).apiMaestros(CLAVE);
+  }
+
+  function pintarTabs() {
+    $('tabs').innerHTML = DATOS.tablas.map(t =>
+      '<button class="' + (t.id === ACTUAL ? 'act' : '') + '" onclick="elegir(\'' + t.id + '\')">' + esc(t.titulo) +
+      ' <small>(' + t.filas.filter(activo).length + ')</small></button>').join('');
+  }
+
+  function elegir(id) {
+    ACTUAL = id;
+    cerrarForm();
+    $('buscar').value = '';
+    pintarTabs();
+    pintarLista();
+  }
+
+  /* ---------- Lista ---------- */
+  function columnas(t) {
+    const cols = [{ id: t.col, label: 'Código', cod: true }];
+    t.campos.forEach(c => {
+      if (c.tipo === 'tarifas') return;
+      if (c.tipo === 'tallas') cols.push({ id: '__tallas', label: 'Tallas' });
+      else if (c.tipo === 'curva') cols.push({ id: '__curva', label: 'Curva (pares)' });
+      else cols.push({ id: c.id, label: c.label.replace(/ \(.*\)$/, '') });
+    });
+    if (t.id === 'Modelos') cols.splice(2, 0, { id: 'Categoria', label: 'Categoría' });
+    cols.push({ id: 'Activo', label: 'Estado' });
+    return cols;
+  }
+
+  function celda(t, r, c) {
+    if (c.id === '__tallas') return POSICIONES.map(x => r[x]).filter(v => v !== '' && v != null).join(' · ');
+    if (c.id === '__curva') {
+      const tot = POSICIONES.reduce((s, x) => s + (Number(r[x]) || 0), 0);
+      return tot ? tot + ' pares' : '';
+    }
+    if (c.id === 'Activo') return activo(r) ? '<span class="etq">Activo</span>' : '<span class="etq no">Inactivo</span>';
+    if (c.id === 'PIN') return r.PIN ? '<span class="etq">asignado</span>' : '<span class="etq no">falta</span>';
+    return esc(r[c.id]);
+  }
+
+  function pintarLista() {
+    const t = tabla(ACTUAL);
+    const q = $('buscar').value.trim().toLowerCase();
+    const verIn = $('verInactivos').checked;
+    const cols = columnas(t);
+    const filas = t.filas.filter(r => (verIn || activo(r)) &&
+      (!q || Object.keys(r).some(k => k !== 'Tarifas' && String(r[k]).toLowerCase().indexOf(q) >= 0)));
+    $('tabla').innerHTML = '<thead><tr>' + cols.map(c => '<th>' + esc(c.label) + '</th>').join('') + '</tr></thead><tbody>' +
+      (filas.length ? filas.map(r => '<tr class="' + (activo(r) ? '' : 'inactivo') + '" data-cod="' + esc(r[t.col]) + '">' +
+        cols.map(c => '<td class="' + (c.cod ? 'cod' : '') + '">' + celda(t, r, c) + '</td>').join('') + '</tr>').join('')
+        : '<tr><td colspan="' + cols.length + '">Sin registros.</td></tr>') + '</tbody>';
+    $('tabla').querySelectorAll('tbody tr[data-cod]').forEach(tr => {
+      tr.addEventListener('click', () => abrirForm(t.filas.find(r => String(r[t.col]) === tr.dataset.cod)));
+    });
+  }
+
+  /* ---------- Formulario ---------- */
+  function opciones(refId, actual) {
+    const rt = tabla(refId);
+    const etiqueta = r => {
+      if (refId === 'Hormas') return r.Codigo + ' · ' + r.Genero + ' ' + r.Categoria + ' (serie ' + r.Serie + ')';
+      if (refId === 'Series') return r.ID_Serie + ' · ' + POSICIONES.map(x => r[x]).filter(v => v !== '' && v != null).join('-');
+      if (rt.valorRef !== rt.col) return r[rt.valorRef];
+      return r[rt.col] + (rt.nombre ? ' · ' + r[rt.nombre] : '');
+    };
+    return '<option value="">— Elegir —</option>' + rt.filas
+      .filter(r => activo(r) || String(r[rt.valorRef]) === String(actual))
+      .map(r => '<option value="' + esc(r[rt.valorRef]) + '"' + (String(r[rt.valorRef]) === String(actual) ? ' selected' : '') + '>' +
+        esc(etiqueta(r)) + (activo(r) ? '' : ' (inactivo)') + '</option>').join('');
+  }
+
+  function abrirForm(reg) {
+    const t = tabla(ACTUAL);
+    if (!t.listo) { mensaje('La pestaña ' + t.titulo + ' aún no tiene códigos. En la hoja usa Control OPs → Recodificar lista maestra.', 'err'); return; }
+    EDITANDO = reg;
+    const v = k => (reg && reg[k] != null ? reg[k] : '');
+    let h = '<h2>' + (reg ? 'Editar ' : 'Nuevo en ') + esc(t.titulo) + '</h2>';
+    if (reg) h += '<p class="codigo-auto">Código: <b>' + esc(reg[t.col]) + '</b> (no se cambia)</p>';
+    else if (t.manual) h += '<label for="f_codigo">Código (' + esc(t.manual.ayuda) + ')</label><input id="f_codigo" maxlength="3" style="text-transform:uppercase;max-width:160px">';
+    else h += '<p class="codigo-auto">El código se genera solo al guardar.</p>';
+
+    t.campos.forEach(c => {
+      const bloqueado = reg && c.fijo;
+      if (c.tipo === 'tallas' || c.tipo === 'curva') {
+        h += '<label>' + esc(c.label) + '</label><div class="tallas" id="f_tallas">' + cajasTallas(c.tipo, reg) + '</div>';
+        if (c.tipo === 'curva') h += '<div class="ayuda">Las tallas salen de la serie elegida.</div>';
+        return;
+      }
+      if (c.tipo === 'tarifas') {
+        const tar = (reg && reg.Tarifas) || {};
+        h += '<label>' + esc(c.label) + '</label><div class="tarifas">' + DATOS.procesos.map(p =>
+          '<div><small>' + esc(p) + '</small><input class="f_tarifa" data-proc="' + esc(p) + '" inputmode="decimal" value="' + esc(tar[p] != null ? tar[p] : '') + '"></div>').join('') + '</div>';
+        return;
+      }
+      h += '<label for="f_' + c.id + '">' + esc(c.label) + (c.req ? ' *' : '') + (bloqueado ? ' (no se cambia)' : '') + '</label>';
+      if (c.tipo === 'lista') {
+        h += '<select id="f_' + c.id + '"' + (bloqueado ? ' disabled' : '') + (c.id === 'Serie' ? ' onchange="refrescarCurva()"' : '') + '>' + opciones(c.ref, v(c.id)) + '</select>';
+      } else if (c.tipo === 'pin') {
+        h += '<input id="f_PIN" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" placeholder="' +
+          (reg && reg.PIN ? 'Tiene PIN: déjalo vacío para no cambiarlo' : 'Sin PIN todavía') + '">';
+      } else {
+        h += '<input id="f_' + c.id + '"' + (c.tipo === 'numero' ? ' inputmode="decimal"' : '') + (bloqueado ? ' disabled' : '') +
+          (c.mayus ? ' style="text-transform:uppercase"' : '') + ' value="' + esc(v(c.id)) + '">';
+      }
+    });
+    h += '<label for="f_Activo">Estado</label><select id="f_Activo"><option value="SI">Activo</option><option value="NO"' +
+      (reg && !activo(reg) ? ' selected' : '') + '>Inactivo (ya no se usa)</option></select>';
+    h += '<div class="acciones"><button id="btnGuardar" onclick="guardar()">Guardar</button><button class="sec" onclick="cerrarForm()">Cancelar</button></div>';
+    $('form').innerHTML = h;
+    $('form').classList.remove('oculto');
+    $('form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function cajasTallas(tipo, reg) {
+    let etiquetas = POSICIONES.map((x, i) => 'Pos. ' + (i + 1));
+    let visibles = POSICIONES.map(() => true);
+    if (tipo === 'curva') {
+      const sel = $('f_Serie');
+      const cod = sel ? sel.value : (reg ? reg.Serie : '');
+      const serie = tabla('Series').filas.find(s => String(s.ID_Serie) === String(cod));
+      if (serie) {
+        etiquetas = POSICIONES.map(x => 'Talla ' + serie[x]);
+        visibles = POSICIONES.map(x => serie[x] !== '' && serie[x] != null);
+      } else {
+        visibles = POSICIONES.map(x => reg && reg[x] !== '' && reg[x] != null);
+      }
+    }
+    return POSICIONES.map((x, i) => {
+      const val = reg && reg[x] != null ? reg[x] : '';
+      return '<div class="' + (visibles[i] || val !== '' ? '' : 'oculto') + '"><small>' + esc(etiquetas[i]) + '</small>' +
+        '<input class="f_talla" data-t="' + x + '" inputmode="decimal" value="' + esc(val) + '"></div>';
+    }).join('');
+  }
+
+  function refrescarCurva() {
+    const actuales = {};
+    document.querySelectorAll('.f_talla').forEach(i => { actuales[i.dataset.t] = i.value; });
+    $('f_tallas').innerHTML = cajasTallas('curva', actuales);
+    if (!$('f_Serie').value) mensaje('Elige una serie para ver sus tallas.', 'info');
+  }
+
+  function cerrarForm() {
+    EDITANDO = null;
+    $('form').classList.add('oculto');
+    $('form').innerHTML = '';
+  }
+
+  function guardar() {
+    const t = tabla(ACTUAL);
+    const reg = { __codigo: EDITANDO ? EDITANDO[t.col] : '', Activo: $('f_Activo').value };
+    if (!EDITANDO && t.manual) reg[t.col] = $('f_codigo').value.trim().toUpperCase();
+    t.campos.forEach(c => {
+      if (c.tipo === 'tallas' || c.tipo === 'curva') {
+        document.querySelectorAll('.f_talla').forEach(i => { reg[i.dataset.t] = i.closest('div').classList.contains('oculto') ? '' : i.value.trim(); });
+      } else if (c.tipo === 'tarifas') {
+        reg.Tarifas = {};
+        document.querySelectorAll('.f_tarifa').forEach(i => { reg.Tarifas[i.dataset.proc] = i.value.trim().replace(',', '.'); });
+      } else {
+        const el = $('f_' + c.id);
+        if (el && !el.disabled) reg[c.id] = el.value.trim();
+      }
+    });
+    $('btnGuardar').disabled = true;
+    mensaje('Guardando…');
+    google.script.run.withSuccessHandler(r => {
+      DATOS = r.datos;
+      cerrarForm();
+      pintarTabs();
+      pintarLista();
+      mensaje(r.mensaje, 'ok');
+    }).withFailureHandler(e => {
+      if ($('btnGuardar')) $('btnGuardar').disabled = false;
+      mensaje(e.message || e, 'err');
+    }).apiGuardarMaestro(CLAVE, ACTUAL, reg);
+  }
+
+  $('clave').addEventListener('keydown', e => { if (e.key === 'Enter') entrar(); });
+</script>
+</body>
+</html>
