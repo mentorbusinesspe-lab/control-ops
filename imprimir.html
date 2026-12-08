@@ -85,6 +85,10 @@
     google.script.run.withSuccessHandler(lista => {
       $('pedido').innerHTML = '<option value="">— Ninguno —</option>' +
         lista.map(p => '<option value="' + esc(p.pedido) + '">' + esc(p.pedido) + ' · ' + esc(p.cliente) + '</option>').join('');
+      // Viene desde Pedidos y OPs con ?pedido=...&ops=...
+      const q = new URLSearchParams(location.search);
+      if (q.get('pedido') && lista.some(p => p.pedido === q.get('pedido'))) $('pedido').value = q.get('pedido');
+      if (q.get('ops')) { $('ops').value = q.get('ops'); $('pedido').value = ''; }
       msg('Clave correcta. Elige un pedido o escribe OPs.', 'ok');
     }).withFailureHandler(e => msg(e.message || e, 'err')).apiPedidos($('clave').value);
   }

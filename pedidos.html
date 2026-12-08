@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <title>Pedidos y OPs</title>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: Arial, Helvetica, sans-serif; color:#111; background:#f3f5f9; }
+    header { background:#1f3864; color:#fff; padding:14px 16px; }
+    header h1 { margin:0; font-size:19px; }
+    header small { opacity:.8; }
+    main { max-width:1000px; margin:0 auto; padding:12px; }
+    .card { background:#fff; border-radius:12px; padding:14px; margin-bottom:12px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+    .fila { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; }
+    .fila > div { flex:1; min-width:170px; }
+    label { display:block; font-size:12px; color:#555; margin:8px 0 4px; }
+    input, select, button { font-size:15px; padding:9px; border-radius:8px; border:1px solid #cfd5df; width:100%; }
+    button { background:#1f3864; color:#fff; border:none; font-weight:600; cursor:pointer; width:auto; padding:9px 16px; }
+    button.sec { background:#e6eaf2; color:#1f3864; }
+    button.peligro { background:#fbe7e6; color:#b3261e; }
+    button:disabled { opacity:.5; }
+    #msg { padding:10px 12px; border-radius:10px; margin-bottom:12px; font-weight:600; display:none; }
+    #msg.ok { display:block; background:#e3f4e7; color:#1e7b34; }
+    #msg.err { display:block; background:#fbe7e6; color:#b3261e; }
+    #msg.info { display:block; background:#eef1f7; color:#1f3864; }
+    .barra { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
+    .barra input { flex:1; min-width:180px; width:auto; }
+    .tabla { overflow-x:auto; }
+    table { width:100%; border-collapse:collapse; font-size:14px; }
+    th, td { text-align:left; padding:7px 6px; border-bottom:1px solid #eef0f4; vertical-align:middle; }
+    th { font-size:12px; color:#555; background:#f7f8fb; }
+    #tabla tbody tr { cursor:pointer; }
+    #tabla tbody tr:hover { background:#f2f5fb; }
+    td.cod { font-weight:700; color:#1f3864; white-space:nowrap; }
+    td.num, th.num { text-align:right; }
+    .etq { display:inline-block; font-size:12px; padding:2px 7px; border-radius:6px; background:#eef1f7; white-space:nowrap; }
+    .etq.ok { background:#e3f4e7; color:#1e7b34; }
+    .etq.pend { background:#fff4d6; color:#8a5a00; }
+    h2 { margin:0 0 4px; font-size:18px; color:#1f3864; }
+    h3 { margin:0; font-size:16px; color:#1f3864; }
+    .sub { font-size:14px; color:#555; margin:2px 0 8px; }
+    .item { border:1px solid #e3e7ef; border-radius:10px; padding:12px; margin-top:12px; }
+    .item-cab { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap; }
+    table.tallas th, table.tallas td { text-align:center; padding:5px 4px; }
+    table.tallas td:first-child, table.tallas th:first-child { text-align:left; white-space:nowrap; }
+    table.tallas input { text-align:center; padding:7px 2px; min-width:46px; }
+    .ops { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+    .generar { background:#f7f8fb; border-radius:10px; padding:10px; margin-top:10px; }
+    .generar .fila > div { min-width:120px; }
+    .ayuda { font-size:12px; color:#666; margin-top:4px; }
+    .acciones { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; }
+    .total { font-weight:700; }
+    .malo { color:#b3261e; font-weight:700; }
+    .oculto { display:none; }
+    a.boton { display:inline-block; text-decoration:none; background:#e6eaf2; color:#1f3864; font-weight:600; padding:9px 16px; border-radius:8px; font-size:15px; }
+  </style>
+  <script src="api.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Pedidos y OPs</h1>
+    <small>Registra el pedido del cliente y divídelo en órdenes de producción</small>
+  </header>
+  <main>
+    <div id="msg"></div>
+
+    <div class="card" id="acceso">
+      <div class="fila">
+        <div>
+          <label for="clave">Clave de administrador (hoja Config)</label>
+          <input id="clave" type="password" autocomplete="off">
+        </div>
+        <div style="flex:0 0 140px"><button id="btnEntrar" style="width:100%" onclick="entrar()">Entrar</button></div>
+      </div>
+    </div>
+
+    <div class="card oculto" id="detalle"></div>
+
+    <div class="card oculto" id="lista">
+      <div class="barra">
+        <input type="search" id="buscar" placeholder="Buscar pedido, cliente o modelo…" oninput="pintarLista()">
+        <button onclick="editarPedido(null)">+ Nuevo pedido</button>
+      </div>
+      <div class="tabla"><table id="tabla"></table></div>
+    </div>
+  </main>
+
+<script>
+  let CLAVE = '', D = null, ABIERTO = null, EDIT = null, PROPUESTA = {};
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function mensaje(t, cls) { const m = $('msg'); m.textContent = t || ''; m.className = t ? (cls || 'info') : ''; if (t) window.scrollTo(0, 0); }
+  function suma(a) { return a.reduce((s, n) => s + (Number(n) || 0), 0); }
+  function fechaTxt(iso) { return iso ? iso.split('-').reverse().join('/') : ''; }
+  function modelo(cod) { return D.modelos.find(m => m.codigo === cod) || null; }
+  function nombre(lista, cod) {
+    const r = D[lista].find(x => x.codigo === cod);
+    return r ? r.codigo + ' · ' + r.nombre : (cod || '');
+  }
+  function pedido(n) { return D.pedidos.find(p => p.nPedido === n); }
+  function fallo(btn) { return e => { if (btn && $(btn)) $(btn).disabled = false; mensaje(e.message || e, 'err'); }; }
+
+  function entrar() {
+    CLAVE = $('clave').value;
+    mensaje('Verificando…');
+    $('btnEntrar').disabled = true;
+    google.script.run.withSuccessHandler(d => {
+      $('btnEntrar').disabled = false;
+      if (!d.listo) { mensaje('Primero hay que codificar la lista maestra: en la hoja usa Control OPs → Recodificar lista maestra.', 'err'); return; }
+      D = d;
+      $('acceso').classList.add('oculto');
+      $('lista').classList.remove('oculto');
+      mensaje('');
+      pintarLista();
+    }).withFailureHandler(fallo('btnEntrar')).apiDatosPedidos(CLAVE);
+  }
+
+  /* ---------- Lista de pedidos ---------- */
+  function pintarLista() {
+    const q = $('buscar').value.trim().toLowerCase();
+    const filas = D.pedidos.filter(p => !q || [p.nPedido, p.clienteNombre, p.ordenCompra]
+      .concat(p.items.map(i => i.modelo + ' ' + ((modelo(i.modelo) || {}).nombre || '')))
+      .some(x => String(x).toLowerCase().indexOf(q) >= 0));
+    $('tabla').innerHTML = '<thead><tr><th>Pedido</th><th>Cliente</th><th>Entrega</th><th class="num">Pares</th>' +
+      '<th class="num">En OPs</th><th class="num">Por programar</th></tr></thead><tbody>' +
+      (filas.length ? filas.map(p => {
+        const falta = p.items.reduce((s, it) => s + it.cant.reduce((a, c, j) => a + Math.max(0, c - it.enOP[j]), 0), 0);
+        return '<tr data-n="' + esc(p.nPedido) + '"><td class="cod">' + esc(p.nPedido) + '</td><td>' + esc(p.clienteNombre) + '</td>' +
+          '<td>' + esc(fechaTxt(p.fechaEntrega)) + '</td><td class="num">' + p.pares + '</td><td class="num">' + p.programados + '</td>' +
+          '<td class="num">' + (falta ? '<span class="etq pend">' + falta + '</span>' : '<span class="etq ok">Completo</span>') + '</td></tr>';
+      }).join('') : '<tr><td colspan="6">Sin pedidos.</td></tr>') + '</tbody>';
+    $('tabla').querySelectorAll('tbody tr[data-n]').forEach(tr => tr.addEventListener('click', () => verPedido(tr.dataset.n)));
+  }
+
+  /* ---------- Ver pedido y generar OPs ---------- */
+  function posiciones(it) {
+    const m = modelo(it.modelo);
+    const idx = [];
+    for (let j = 0; j < 12; j++) {
+      if ((m && m.tallas[j] !== '') || it.cant[j] || (it.enOP && it.enOP[j])) idx.push(j);
+    }
+    return { idx: idx, etq: j => (m && m.tallas[j] !== '' ? m.tallas[j] : 'Pos. ' + (j + 1)) };
+  }
+
+  function verPedido(n) {
+    ABIERTO = n; EDIT = null; PROPUESTA = {};
+    const p = pedido(n);
+    if (!p) { cerrar(); return; }
+    let h = '<div class="item-cab"><div><h2>Pedido ' + esc(p.nPedido) + '</h2>' +
+      '<div class="sub">' + esc(p.clienteNombre) + (p.ordenCompra ? ' · O.C. ' + esc(p.ordenCompra) : '') +
+      ' · Fecha ' + esc(fechaTxt(p.fecha) || '—') + ' · Entrega ' + esc(fechaTxt(p.fechaEntrega) || '—') + '</div></div>' +
+      '<div class="acciones" style="margin:0"><button class="sec" onclick="editarPedido(ABIERTO)">Editar pedido</button>' +
+      (typeof API_URL !== 'undefined' && p.programados ? '<a class="boton" href="imprimir.html?pedido=' + encodeURIComponent(p.nPedido) + '" target="_blank">Imprimir OPs</a>' : '') +
+      '<button class="sec" onclick="cerrar()">Cerrar</button></div></div>';
+    h += p.items.map(it => bloqueItem(p, it)).join('');
+    $('detalle').innerHTML = h;
+    $('detalle').classList.remove('oculto');
+    $('detalle').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function bloqueItem(p, it) {
+    const m = modelo(it.modelo);
+    const pos = posiciones(it);
+    const pend = it.cant.map((c, j) => Math.max(0, c - it.enOP[j]));
+    const fila = (titulo, arr, cls) => '<tr><td>' + titulo + '</td>' + pos.idx.map(j => '<td class="' + (cls || '') + '">' + (arr[j] || '') + '</td>').join('') +
+      '<td class="total">' + suma(arr) + '</td></tr>';
+    const detalles = [nombre('materiales', it.material), nombre('colores', it.color), nombre('suelas', it.suela)].filter(Boolean).join(' · ');
+    let h = '<div class="item" id="item_' + it.item + '"><h3>Ítem ' + esc(it.item) + ' · ' + esc(m ? m.codigo + ' ' + m.nombre : it.modelo) + '</h3>' +
+      '<div class="sub">' + esc(detalles) + (m ? ' · horma ' + esc(m.horma) + ' · serie ' + esc(m.serie) : '') +
+      (it.observaciones ? '<br>Obs.: ' + esc(it.observaciones) : '') + '</div>' +
+      '<div class="tabla"><table class="tallas"><thead><tr><th>Talla</th>' + pos.idx.map(j => '<th>' + esc(pos.etq(j)) + '</th>').join('') + '<th>Total</th></tr></thead><tbody>' +
+      fila('Pedido', it.cant) + fila('En OPs', it.enOP) + fila('<b>Por programar</b>', pend, 'total') + '</tbody></table></div>';
+    if (it.ops.length) {
+      h += '<div class="ops">' + it.ops.map(o => '<span class="etq' + (o.estado === 'Terminado' ? ' ok' : '') + '">' + esc(o.nOp) + ' · ' + o.total + ' p' +
+        (o.estado ? ' · ' + esc(o.estado) : '') + '</span>').join('') + '</div>';
+    }
+    if (suma(pend) > 0) {
+      h += '<div class="generar" id="gen_' + it.item + '">' + (PROPUESTA[it.item] ? tablaPropuesta(it) :
+        '<div class="fila"><div style="flex:0 0 150px"><label for="x_' + it.item + '">Pares por OP</label>' +
+        '<input id="x_' + it.item + '" type="number" min="1" max="500" value="' + D.paresPorOP + '"></div>' +
+        '<div><button id="bp_' + it.item + '" onclick="proponer(' + it.item + ')">Proponer OPs</button></div></div>' +
+        '<div class="ayuda">Normalmente una docena (12). Cámbialo si este ítem va por otra cantidad; la última OP lleva el saldo.</div>') + '</div>';
+    }
+    return h + '</div>';
+  }
+
+  function proponer(item) {
+    const x = $('x_' + item).value;
+    $('bp_' + item).disabled = true;
+    mensaje('');
+    google.script.run.withSuccessHandler(r => {
+      PROPUESTA[item] = r;
+      $('gen_' + item).innerHTML = tablaPropuesta(itemAbierto(item));
+    }).withFailureHandler(fallo('bp_' + item)).apiGenerarOPs(CLAVE, ABIERTO, item, { paresPorOP: Number(x) });
+  }
+
+  function itemAbierto(item) { return pedido(ABIERTO).items.find(i => String(i.item) === String(item)); }
+
+  function tablaPropuesta(it) {
+    const r = PROPUESTA[it.item];
+    const pos = posiciones(it);
+    let h = '<b>' + r.ops.length + ' OP' + (r.ops.length === 1 ? '' : 's') + ' propuestas</b> · puedes corregir cualquier cantidad antes de crearlas' +
+      '<div class="tabla"><table class="tallas"><thead><tr><th>OP</th>' + pos.idx.map(j => '<th>' + esc(pos.etq(j)) + '</th>').join('') + '<th>Total</th></tr></thead><tbody>';
+    r.ops.forEach((op, i) => {
+      h += '<tr><td>Nueva ' + (i + 1) + '</td>' + pos.idx.map(j => '<td><input class="p_' + it.item + '" data-op="' + i + '" data-t="' + j + '" inputmode="numeric" value="' +
+        (op[j] || '') + '" oninput="sumarPropuesta(' + it.item + ')"></td>').join('') + '<td class="total" id="tot_' + it.item + '_' + i + '">' + suma(op) + '</td></tr>';
+    });
+    h += '<tr><td><b>Suma</b></td>' + pos.idx.map(j => '<td class="total" id="sum_' + it.item + '_' + j + '"></td>').join('') + '<td class="total" id="sumt_' + it.item + '"></td></tr>' +
+      '<tr><td>Por programar</td>' + pos.idx.map(j => '<td>' + (r.pendiente[j] || '') + '</td>').join('') + '<td>' + suma(r.pendiente) + '</td></tr></tbody></table></div>' +
+      '<div class="acciones"><button id="bc_' + it.item + '" onclick="crearOPs(' + it.item + ')">Crear OPs</button>' +
+      '<button class="sec" onclick="otraPropuesta(' + it.item + ')">Cambiar pares por OP</button></div>';
+    setTimeout(() => sumarPropuesta(it.item), 0);
+    return h;
+  }
+
+  function leerPropuesta(item) {
+    const r = PROPUESTA[item];
+    const ops = r.ops.map(() => Array(12).fill(0));
+    document.querySelectorAll('.p_' + item).forEach(inp => {
+      const v = inp.value.trim();
+      ops[Number(inp.dataset.op)][Number(inp.dataset.t)] = v === '' ? 0 : Number(v);
+    });
+    return ops;
+  }
+
+  function sumarPropuesta(item) {
+    if (!$('sumt_' + item)) return;
+    const r = PROPUESTA[item];
+    const ops = leerPropuesta(item);
+    let malo = false;
+    ops.forEach((op, i) => { $('tot_' + item + '_' + i).textContent = suma(op); });
+    for (let j = 0; j < 12; j++) {
+      const c = $('sum_' + item + '_' + j);
+      if (!c) continue;
+      const s = ops.reduce((a, op) => a + (Number(op[j]) || 0), 0);
+      c.textContent = s || '';
+      c.className = 'total' + (s > r.pendiente[j] ? ' malo' : '');
+      if (s > r.pendiente[j]) malo = true;
+    }
+    const tot = ops.reduce((a, op) => a + suma(op), 0);
+    $('sumt_' + item).textContent = tot;
+    const n = ops.filter(op => suma(op) > 0).length;
+    $('bc_' + item).textContent = 'Crear ' + n + ' OP' + (n === 1 ? '' : 's') + ' (' + tot + ' pares)';
+    $('bc_' + item).disabled = malo || !n;
+  }
+
+  function otraPropuesta(item) {
+    delete PROPUESTA[item];
+    const p = pedido(ABIERTO);
+    const it = itemAbierto(item);
+    const div = document.createElement('div');
+    div.innerHTML = bloqueItem(p, it);
+    $('item_' + item).replaceWith(div.firstChild);
+  }
+
+  function crearOPs(item) {
+    const ops = leerPropuesta(item);
+    $('bc_' + item).disabled = true;
+    mensaje('Creando OPs…');
+    google.script.run.withSuccessHandler(r => {
+      D = r.datos;
+      pintarLista();
+      verPedido(ABIERTO);
+      const lista = r.ops.length > 1 ? r.ops[0] + '-' + r.ops[r.ops.length - 1] : r.ops[0];
+      mensaje(r.mensaje + (typeof API_URL !== 'undefined' ? ' Para imprimirlas usa el botón Imprimir OPs (o escribe ' + lista + ').' : ' Para imprimirlas, abre Imprimir OPs y escribe ' + lista + '.'), 'ok');
+    }).withFailureHandler(fallo('bc_' + item)).apiGenerarOPs(CLAVE, ABIERTO, item, { ops: ops });
+  }
+
+  function cerrar() {
+    ABIERTO = null; EDIT = null; PROPUESTA = {};
+    $('detalle').classList.add('oculto');
+    $('detalle').innerHTML = '';
+  }
+
+  /* ---------- Crear / editar pedido ---------- */
+  function editarPedido(n) {
+    const p = n ? pedido(n) : null;
+    ABIERTO = n;
+    EDIT = {
+      nPedido: p ? p.nPedido : '', cliente: p ? p.cliente : '', ordenCompra: p ? p.ordenCompra : '',
+      fecha: p ? p.fecha : new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10),
+      fechaEntrega: p ? p.fechaEntrega : '',
+      items: p ? p.items.map(it => Object.assign({}, it, { cant: it.cant.slice(), curvas: '' })) : [itemVacio()]
+    };
+    pintarEdicion();
+  }
+
+  function itemVacio() {
+    return { item: '', modelo: '', material: '', color: '', suela: '', observaciones: '', cant: Array(12).fill(0), enOP: Array(12).fill(0), ops: [], curvas: '' };
+  }
+
+  function opciones(lista, actual, conOPs) {
+    const filas = D[lista].filter(r => r.activo || r.codigo === actual);
+    let h = '<option value="">— Elegir —</option>';
+    if (actual && !D[lista].some(r => r.codigo === actual)) h += '<option value="' + esc(actual) + '" selected>' + esc(actual) + ' (valor anterior)</option>';
+    return h + filas.map(r => '<option value="' + esc(r.codigo) + '"' + (r.codigo === actual ? ' selected' : '') + '>' +
+      esc(r.codigo + ' · ' + r.nombre) + (r.activo ? '' : ' (inactivo)') + '</option>').join('');
+  }
+
+  function pintarEdicion() {
+    const e = EDIT;
+    let h = '<h2>' + (e.nPedido ? 'Editar pedido ' + esc(e.nPedido) : 'Nuevo pedido') + '</h2>' +
+      (e.nPedido ? '' : '<div class="sub">El número se asigna solo al guardar.</div>') +
+      '<div class="fila"><div style="flex:2"><label for="e_cliente">Cliente *</label><select id="e_cliente">' + opciones('clientes', e.cliente) + '</select></div>' +
+      '<div><label for="e_oc">Orden de compra del cliente</label><input id="e_oc" maxlength="40" value="' + esc(e.ordenCompra) + '"></div></div>' +
+      '<div class="fila"><div><label for="e_fecha">Fecha del pedido</label><input id="e_fecha" type="date" value="' + esc(e.fecha) + '"></div>' +
+      '<div><label for="e_entrega">Fecha de entrega</label><input id="e_entrega" type="date" value="' + esc(e.fechaEntrega) + '"></div></div>';
+    h += e.items.map((it, i) => bloqueEdicion(it, i)).join('');
+    h += '<div class="acciones"><button class="sec" onclick="agregarItem()">+ Agregar ítem</button></div>' +
+      '<div class="acciones"><button id="btnGuardar" onclick="guardarPedido()">Guardar pedido</button>' +
+      '<button class="sec" onclick="' + (e.nPedido ? 'verPedido(ABIERTO)' : 'cerrar()') + '">Cancelar</button></div>';
+    $('detalle').innerHTML = h;
+    $('detalle').classList.remove('oculto');
+  }
+
+  function bloqueEdicion(it, i) {
+    const conOPs = suma(it.enOP) > 0;
+    const bloq = conOPs ? ' disabled' : '';
+    const m = modelo(it.modelo);
+    const pos = posiciones(it);
+    let h = '<div class="item"><div class="item-cab"><h3>Ítem ' + (it.item || 'nuevo') + '</h3>' +
+      (conOPs ? '<span class="etq">Tiene OPs: modelo, material, color y suela ya no se cambian</span>'
+        : '<button class="peligro" onclick="quitarItem(' + i + ')">Quitar ítem</button>') + '</div>' +
+      '<div class="fila"><div style="flex:2"><label>Modelo *</label><select id="m_' + i + '" onchange="cambioModelo(' + i + ')"' + bloq + '>' +
+      opcionesModelo(it.modelo) + '</select></div>' +
+      '<div><label>Material</label><select id="mat_' + i + '"' + bloq + '>' + opciones('materiales', it.material) + '</select></div></div>' +
+      '<div class="fila"><div><label>Color</label><select id="col_' + i + '"' + bloq + '>' + opciones('colores', it.color) + '</select></div>' +
+      '<div><label>Suela</label><select id="sue_' + i + '"' + bloq + '>' + opciones('suelas', it.suela) + '</select></div></div>' +
+      '<label>Observaciones</label><input id="obs_' + i + '" maxlength="300" value="' + esc(it.observaciones) + '">';
+    if (!it.modelo) return h + '<div class="ayuda">Elige el modelo para ver sus tallas.</div></div>';
+    h += '<label>Pares por talla' + (m ? ' (serie ' + esc(m.serie) + ')' : '') + '</label><div class="tabla"><table class="tallas"><thead><tr><th></th>' +
+      pos.idx.map(j => '<th>' + esc(pos.etq(j)) + '</th>').join('') + '<th>Total</th></tr></thead><tbody><tr><td>Pares</td>' +
+      pos.idx.map(j => '<td><input class="c_' + i + '" data-t="' + j + '" inputmode="numeric" value="' + (it.cant[j] || '') + '" oninput="totalItem(' + i + ')"></td>').join('') +
+      '<td class="total" id="t_' + i + '">' + suma(it.cant) + '</td></tr>' +
+      (conOPs ? '<tr><td>En OPs</td>' + pos.idx.map(j => '<td>' + (it.enOP[j] || '') + '</td>').join('') + '<td>' + suma(it.enOP) + '</td></tr>' : '') +
+      '</tbody></table></div>';
+    if (m && suma(m.curva) > 0) {
+      h += '<div class="fila" style="margin-top:6px"><div style="flex:0 0 220px"><label>Curva de la horma (' + suma(m.curva) + ' pares) ×</label>' +
+        '<input id="cv_' + i + '" type="number" min="1" value="' + esc(it.curvas) + '" placeholder="veces"></div>' +
+        '<div><button class="sec" onclick="aplicarCurva(' + i + ')">Llenar con la curva</button></div></div>';
+    }
+    return h + '</div>';
+  }
+
+  function opcionesModelo(actual) {
+    let h = '<option value="">— Elegir —</option>';
+    if (actual && !modelo(actual)) h += '<option value="' + esc(actual) + '" selected>' + esc(actual) + ' (valor anterior)</option>';
+    return h + D.modelos.filter(m => m.activo || m.codigo === actual).map(m => '<option value="' + esc(m.codigo) + '"' + (m.codigo === actual ? ' selected' : '') + '>' +
+      esc(m.codigo + ' · ' + m.nombre + ' (serie ' + m.serie + ')') + (m.activo ? '' : ' (inactivo)') + '</option>').join('');
+  }
+
+  function leerEdicion() {
+    const e = EDIT;
+    e.cliente = $('e_cliente').value; e.ordenCompra = $('e_oc').value; e.fecha = $('e_fecha').value; e.fechaEntrega = $('e_entrega').value;
+    e.items.forEach((it, i) => {
+      if (!$('m_' + i).disabled) {
+        it.modelo = $('m_' + i).value; it.material = $('mat_' + i).value; it.color = $('col_' + i).value; it.suela = $('sue_' + i).value;
+      }
+      it.observaciones = $('obs_' + i).value;
+      document.querySelectorAll('.c_' + i).forEach(inp => { it.cant[Number(inp.dataset.t)] = inp.value.trim(); });
+      if ($('cv_' + i)) it.curvas = $('cv_' + i).value;
+    });
+  }
+
+  function totalItem(i) {
+    let t = 0;
+    document.querySelectorAll('.c_' + i).forEach(inp => { t += Number(inp.value) || 0; });
+    $('t_' + i).textContent = t;
+  }
+
+  function cambioModelo(i) {
+    leerEdicion();
+    const m = modelo(EDIT.items[i].modelo);
+    // Al cambiar de modelo se limpian las posiciones que no existen en la nueva serie
+    if (m) EDIT.items[i].cant = EDIT.items[i].cant.map((c, j) => (m.tallas[j] === '' ? 0 : c));
+    pintarEdicion();
+  }
+
+  function aplicarCurva(i) {
+    leerEdicion();
+    const it = EDIT.items[i];
+    const m = modelo(it.modelo);
+    const n = Number(it.curvas);
+    if (!m || !(n >= 1) || Math.floor(n) !== n) { mensaje('Escribe cuántas veces la curva (un número entero).', 'err'); return; }
+    it.cant = m.curva.map(c => c * n);
+    pintarEdicion();
+  }
+
+  function agregarItem() { leerEdicion(); EDIT.items.push(itemVacio()); pintarEdicion(); }
+  function quitarItem(i) { leerEdicion(); EDIT.items.splice(i, 1); pintarEdicion(); }
+
+  function guardarPedido() {
+    leerEdicion();
+    const e = EDIT;
+    const datos = {
+      nPedido: e.nPedido, cliente: e.cliente, ordenCompra: e.ordenCompra, fecha: e.fecha, fechaEntrega: e.fechaEntrega,
+      items: e.items.map(it => ({ item: it.item, modelo: it.modelo, material: it.material, color: it.color, suela: it.suela,
+        observaciones: it.observaciones, cant: it.cant.map(c => String(c == null ? '' : c)) }))
+    };
+    $('btnGuardar').disabled = true;
+    mensaje('Guardando…');
+    google.script.run.withSuccessHandler(r => {
+      D = r.datos;
+      pintarLista();
+      verPedido(r.nPedido);
+      mensaje(r.mensaje + '. Ahora puedes dividir cada ítem en OPs.', 'ok');
+    }).withFailureHandler(fallo('btnGuardar')).apiGuardarPedido(CLAVE, datos);
+  }
+
+  $('clave').addEventListener('keydown', ev => { if (ev.key === 'Enter') entrar(); });
+</script>
+</body>
+</html>
